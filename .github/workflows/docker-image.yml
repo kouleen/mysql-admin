@@ -85,7 +85,9 @@ jobs:
             "restartPolicy": "",
             "removeOldExist": true,
             "enableIT": true,
-            "portMapping": {},
+            "portMapping": {
+              "8076": "8080"
+            },
             "envList": [],
             "volumeBinds": [],
             "cmdOverride": []
@@ -118,7 +120,9 @@ jobs:
             "restartPolicy": "",
             "removeOldExist": true,
             "enableIT": true,
-            "portMapping": {},
+            "portMapping": {
+              "8076": "8080"
+            },
             "envList": [],
             "volumeBinds": [],
             "cmdOverride": []
