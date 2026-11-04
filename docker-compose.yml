@@ -1,0 +1,9 @@
+services:
+  mysql-admin:
+    image: ghcr.io/kouleen/mysql-admin:latest
+    container_name: mysql-admin
+    networks:
+      - redis-internal
+networks:
+  mysql-internal:
+    external: true
