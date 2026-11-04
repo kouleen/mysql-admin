@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>MySQL 管理面板</title>
+  <link rel="stylesheet" href="/style.css" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🛢️</text></svg>" />
+</head>
+<body>
+  <!-- 背景装饰光斑 -->
+  <div class="bg-orbs" aria-hidden="true">
+    <span class="orb orb-1"></span>
+    <span class="orb orb-2"></span>
+    <span class="orb orb-3"></span>
+  </div>
+
+  <!-- 登录视图 -->
+  <section id="login-view" class="login-wrap" hidden>
+    <form id="login-form" class="glass card login-card">
+      <div class="brand">
+        <span class="brand-logo">🛢️</span>
+        <div>
+          <h1>MySQL 管理面板</h1>
+          <p>连接到你的 MySQL 服务器</p>
+        </div>
+      </div>
+      <div class="form-row">
+        <label>主机
+          <input name="host" value="127.0.0.1" placeholder="127.0.0.1" autocomplete="off" />
+        </label>
+        <label class="col-port">端口
+          <input name="port" value="3306" inputmode="numeric" autocomplete="off" />
+        </label>
+      </div>
+      <label>用户名
+        <input name="user" value="root" autocomplete="off" />
+      </label>
+      <label>密码
+        <input name="password" type="password" placeholder="请输入密码" autocomplete="off" />
+      </label>
+      <label>数据库 <small>（可留空，连接后再选择）</small>
+        <input name="database" placeholder="可选，例如 my_app" autocomplete="off" />
+      </label>
+      <button id="login-btn" class="btn btn-primary btn-block" type="submit">
+        <span class="btn-label">连接</span>
+      </button>
+      <p class="login-hint">连接信息仅保存在服务端内存中，重启即失效。</p>
+    </form>
+  </section>
+
+  <!-- 主界面 -->
+  <div id="app-view" hidden>
+    <header class="topbar glass">
+      <button id="sidebar-toggle" class="icon-btn" title="菜单" aria-label="菜单">☰</button>
+      <div class="topbar-title">
+        <span class="brand-logo">🛢️</span>
+        <strong>MySQL 管理面板</strong>
+      </div>
+      <div class="topbar-meta" id="connection-meta"></div>
+      <button id="logout-btn" class="btn btn-ghost btn-sm">断开</button>
+    </header>
+
+    <div class="layout">
+      <aside id="sidebar" class="sidebar glass">
+        <div class="sidebar-head">
+          <input id="table-filter" type="search" placeholder="过滤数据库 / 表…" />
+          <button id="sidebar-refresh" class="icon-btn sidebar-refresh" title="刷新库表列表" aria-label="刷新">↻</button>
+        </div>
+        <nav id="db-tree" class="db-tree"></nav>
+      </aside>
+      <div id="sidebar-mask" class="sidebar-mask"></div>
+
+      <main class="content">
+        <nav class="tabs glass">
+          <button class="tab active" data-tab="browse">🗂️ 数据浏览</button>
+          <button class="tab" data-tab="query">⚡ SQL 控制台</button>
+          <button class="tab" data-tab="server">📊 服务器状态</button>
+        </nav>
+
+        <!-- 数据浏览 -->
+        <section id="tab-browse" class="tab-panel">
+          <div id="browse-empty" class="empty glass">
+            <p>👈 从左侧选择一张表开始浏览数据</p>
+          </div>
+          <div id="browse-body" hidden>
+            <div class="panel-head glass">
+              <div class="panel-title">
+                <h2 id="browse-table-name"></h2>
+                <span id="browse-table-meta" class="chip"></span>
+              </div>
+              <div class="panel-actions">
+                <button id="btn-add" class="btn btn-primary btn-sm">＋ 新增行</button>
+                <button id="btn-refresh" class="btn btn-ghost btn-sm">↻ 刷新</button>
+                <button id="btn-truncate" class="btn btn-danger-ghost btn-sm">清空表</button>
+              </div>
+            </div>
+
+            <div class="subtabs">
+              <button class="subtab active" data-subtab="data">数据</button>
+              <button class="subtab" data-subtab="structure">结构</button>
+            </div>
+
+            <div id="subtab-data">
+              <div class="table-wrap glass">
+                <table class="data-table">
+                  <thead id="data-thead"></thead>
+                  <tbody id="data-tbody"></tbody>
+                </table>
+              </div>
+              <div class="pager glass">
+                <button id="page-prev" class="btn btn-ghost btn-sm">‹ 上一页</button>
+                <span id="page-info"></span>
+                <button id="page-next" class="btn btn-ghost btn-sm">下一页 ›</button>
+                <select id="page-size" class="select-sm" title="每页行数">
+                  <option>20</option><option selected>50</option><option>100</option><option>200</option>
+                </select>
+              </div>
+            </div>
+
+            <div id="subtab-structure" hidden>
+              <div class="table-wrap glass">
+                <h3 class="block-title">列</h3>
+                <table class="data-table meta-table">
+                  <thead><tr>
+                    <th>列名</th><th>类型</th><th>可空</th><th>键</th><th>默认值</th><th>额外</th><th>注释</th>
+                  </tr></thead>
+                  <tbody id="cols-tbody"></tbody>
+                </table>
+              </div>
+              <div class="table-wrap glass">
+                <h3 class="block-title">索引</h3>
+                <table class="data-table meta-table">
+                  <thead><tr><th>索引名</th><th>是否唯一</th><th>列</th></tr></thead>
+                  <tbody id="indexes-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- SQL 控制台 -->
+        <section id="tab-query" class="tab-panel" hidden>
+          <div class="query-editor glass">
+            <div class="query-toolbar">
+              <select id="query-db" class="select-sm" title="执行数据库"></select>
+              <button id="query-run" class="btn btn-primary btn-sm">▶ 执行 <kbd>Ctrl/⌘ + Enter</kbd></button>
+            </div>
+            <textarea id="query-sql" spellcheck="false"
+              placeholder="输入 SQL，例如 SELECT * FROM users LIMIT 50;"></textarea>
+          </div>
+          <div id="query-result"></div>
+        </section>
+
+        <!-- 服务器状态 -->
+        <section id="tab-server" class="tab-panel" hidden>
+          <div id="server-cards" class="metric-grid"></div>
+          <div class="table-wrap glass">
+            <h3 class="block-title">服务器信息</h3>
+            <table class="data-table meta-table">
+              <tbody id="server-vars-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- 行编辑弹窗 -->
+  <div id="row-modal" class="modal-mask" hidden>
+    <div class="modal glass card">
+      <div class="modal-head">
+        <h3 id="row-modal-title">编辑行</h3>
+        <button class="icon-btn" data-close-modal>✕</button>
+      </div>
+      <form id="row-form" class="modal-body"></form>
+      <div class="modal-foot">
+        <button class="btn btn-ghost" data-close-modal type="button">取消</button>
+        <button id="row-save" class="btn btn-primary" type="button">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 确认弹窗（替代 confirm） -->
+  <div id="confirm-modal" class="modal-mask" hidden>
+    <div class="modal glass card modal-sm">
+      <div class="modal-head"><h3 id="confirm-title">确认操作</h3></div>
+      <div class="modal-body"><p id="confirm-message"></p></div>
+      <div class="modal-foot">
+        <button class="btn btn-ghost" id="confirm-cancel" type="button">取消</button>
+        <button class="btn btn-danger" id="confirm-ok" type="button">确定</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast 容器 -->
+  <div id="toasts" class="toasts"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
