@@ -142,15 +142,31 @@ func (a *API) serverStatus(c *gin.Context) {
 	}
 
 	statusWant := map[string]string{
-		"Uptime":            "uptime",
-		"Questions":         "questions",
-		"Slow_queries":      "slowQueries",
-		"Threads_connected": "threadsConnected",
-		"Threads_running":   "threadsRunning",
-		"Connections":       "connections",
-		"Aborted_connects":  "abortedConnects",
-		"Bytes_received":    "bytesReceived",
-		"Bytes_sent":        "bytesSent",
+		"Uptime":                            "uptime",
+		"Questions":                         "questions",
+		"Slow_queries":                      "slowQueries",
+		"Threads_connected":                 "threadsConnected",
+		"Threads_running":                   "threadsRunning",
+		"Threads_created":                   "threadsCreated",
+		"Connections":                       "connections",
+		"Max_used_connections":              "maxUsedConnections",
+		"Aborted_connects":                  "abortedConnects",
+		"Aborted_clients":                   "abortedClients",
+		"Bytes_received":                    "bytesReceived",
+		"Bytes_sent":                        "bytesSent",
+		"Com_select":                        "comSelect",
+		"Com_insert":                        "comInsert",
+		"Com_update":                        "comUpdate",
+		"Com_delete":                        "comDelete",
+		"Com_replace":                       "comReplace",
+		"Com_commit":                        "comCommit",
+		"Com_rollback":                      "comRollback",
+		"Connection_errors_accept":          "connErrAccept",
+		"Connection_errors_internal":        "connErrInternal",
+		"Connection_errors_max_connections": "connErrMaxConnections",
+		"Connection_errors_peer_address":    "connErrPeerAddress",
+		"Connection_errors_select":          "connErrSelect",
+		"Connection_errors_tcpwrap":         "connErrTcpwrap",
 	}
 	status, err := queryStatusVars(db, "SHOW GLOBAL STATUS", statusWant)
 	if err != nil {
@@ -175,23 +191,15 @@ func (a *API) serverStatus(c *gin.Context) {
 		return
 	}
 
-	// 进程列表概览。
+	// 进程列表概览（进程详情由 /api/processlist 提供）。
 	var totalProc, activeProc int
-	if rows, err := db.Query("SHOW FULL PROCESSLIST"); err == nil {
-		defer rows.Close()
-		for rows.Next() {
-			var id, time sql.NullInt64
-			var user, host, dbName, command, state, info sql.NullString
-			if err := rows.Scan(&id, &user, &host, &dbName, &command, &time, &state, &info); err != nil {
-				failError(c, http.StatusInternalServerError, err)
-				return
-			}
-			totalProc++
-			if command.String == "Query" && !strings.EqualFold(info.String, "") {
+	if list, err := loadProcessList(db); err == nil {
+		totalProc = len(list)
+		for _, p := range list {
+			if p.Command == "Query" && p.Info != "" {
 				activeProc++
 			}
 		}
-		_ = rows.Err()
 	}
 
 	ok(c, gin.H{

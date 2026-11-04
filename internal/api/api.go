@@ -29,19 +29,21 @@ func New(m *conn.Manager) *API {
 // Register 挂载全部 API 路由到 gin 引擎。
 func (a *API) Register(r *gin.Engine) {
 	g := r.Group("/api")
-	g.POST("/session", a.login)      // 建立连接
-	g.GET("/session", a.sessionInfo) // 当前连接信息
-	g.DELETE("/session", a.logout)   // 断开连接
-	g.GET("/databases", a.databases) // 数据库列表
-	g.GET("/tables", a.tables)       // 指定库的表列表
-	g.GET("/columns", a.columns)     // 列 + 索引元数据
-	g.GET("/rows", a.listRows)       // 分页浏览数据
-	g.POST("/rows", a.insertRow)     // 插入行
-	g.PUT("/rows", a.updateRow)      // 按主键更新行
-	g.DELETE("/rows", a.deleteRow)   // 按主键删除行
-	g.POST("/query", a.execQuery)    // 执行任意 SQL
-	g.POST("/truncate", a.truncate)  // 清空表
-	g.GET("/server", a.serverStatus) // 服务器状态
+	g.POST("/session", a.login)           // 建立连接
+	g.GET("/session", a.sessionInfo)      // 当前连接信息
+	g.DELETE("/session", a.logout)        // 断开连接
+	g.GET("/databases", a.databases)      // 数据库列表
+	g.GET("/tables", a.tables)            // 指定库的表列表
+	g.GET("/columns", a.columns)          // 列 + 索引元数据
+	g.GET("/rows", a.listRows)            // 分页浏览数据
+	g.POST("/rows", a.insertRow)          // 插入行
+	g.PUT("/rows", a.updateRow)           // 按主键更新行
+	g.DELETE("/rows", a.deleteRow)        // 按主键删除行
+	g.POST("/query", a.execQuery)         // 执行任意 SQL
+	g.POST("/truncate", a.truncate)       // 清空表
+	g.GET("/server", a.serverStatus)      // 服务器状态
+	g.GET("/slow-queries", a.slowQueries) // 慢查询 Top 列表
+	g.GET("/processlist", a.processList)  // 进程列表
 }
 
 // ---- 统一响应 ----

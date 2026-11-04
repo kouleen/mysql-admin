@@ -19,6 +19,7 @@ const state = {
   order: 'asc',
   editingRow: null,        // null=新增，否则为正在编辑的行数据
   sidebarDefaultDB: '',
+  serverCache: null,       // /api/server 最近一次结果，供指标详情弹窗复用
 };
 
 /* ---------------- HTTP 封装 ---------------- */
@@ -737,35 +738,243 @@ function renderQueryResult(data, ms) {
 async function loadServerStatus() {
   try {
     const d = await api('GET', '/api/server');
-    const s = d.status, v = d.variables;
-    const cards = [
-      ['运行时间', formatUptime(s.uptime)],
-      ['当前连接 / 活动线程', `${s.threadsConnected} / ${s.threadsRunning}`],
-      ['最大连接数', formatNumber(v.maxConnections)],
-      ['累计连接', formatNumber(s.connections)],
-      ['累计查询', formatNumber(s.questions)],
-      ['慢查询', formatNumber(s.slowQueries), Number(s.slowQueries) > 0 ? 'warn' : ''],
-      ['失败连接', formatNumber(s.abortedConnects)],
-      ['接收流量', formatBytes(s.bytesReceived)],
-      ['发送流量', formatBytes(s.bytesSent)],
-      ['进程数 / 活动查询', `${d.processes} / ${d.activeQuery}`],
-    ];
-    $('#server-cards').innerHTML = cards.map(([label, val, extra]) => `
-      <div class="metric glass">
-        <div class="label">${label}</div>
-        <div class="value ${extra === 'warn' ? '' : 'small'}">${esc(val)}</div>
-      </div>`).join('');
-
-    const rows = [
-      ['版本', v.version], ['版本说明', v.versionComment],
-      ['字符集 / 排序规则', `${v.charset} / ${v.collation}`],
-      ['wait_timeout / interactive_timeout', `${v.waitTimeout}s / ${v.interactiveTimeout}s`],
-      ['端口', v.port], ['数据目录', v.dataDir],
-    ];
-    $('#server-vars-tbody').innerHTML = rows.map(([k, val]) =>
-      `<tr><td style="color:var(--text-dim);white-space:nowrap">${k}</td><td class="mono">${esc(val || '-')}</td></tr>`).join('');
+    state.serverCache = d;
+    renderServerCards();
+    renderServerVars();
   } catch (e) {
     toast(e.message, 'error');
+  }
+}
+
+// status 中某些细分变量在旧版本 MySQL 上可能不存在，缺失按 0 展示
+function sNum(key) {
+  const v = state.serverCache?.status?.[key];
+  return v === undefined || v === null || v === '' ? '0' : v;
+}
+
+function renderServerCards() {
+  const d = state.serverCache;
+  if (!d) return;
+  const s = d.status, v = d.variables;
+  // [标签, 值, 样式, 点击动作]
+  const cards = [
+    ['运行时间', formatUptime(s.uptime)],
+    ['当前连接 / 活动线程', `${s.threadsConnected} / ${s.threadsRunning}`, '', 'process'],
+    ['最大连接数', formatNumber(v.maxConnections), '', 'maxConn'],
+    ['累计连接', formatNumber(s.connections), '', 'connections'],
+    ['累计查询', formatNumber(s.questions), '', 'questions'],
+    ['慢查询', formatNumber(s.slowQueries), Number(s.slowQueries) > 0 ? 'warn' : '', 'slow'],
+    ['失败连接', formatNumber(s.abortedConnects), Number(s.abortedConnects) > 0 ? 'warn' : '', 'aborted'],
+    ['接收流量', formatBytes(s.bytesReceived), '', 'traffic'],
+    ['发送流量', formatBytes(s.bytesSent), '', 'traffic'],
+    ['进程数 / 活动查询', `${d.processes} / ${d.activeQuery}`, '', 'process'],
+  ];
+  $('#server-cards').innerHTML = cards.map(([label, val, extra, action]) => `
+    <div class="metric glass${action ? ' metric-clickable' : ''}" ${action ? `data-action="${action}" title="点击查看详情"` : ''}>
+      <div class="label">${label}${action ? ' <span class="metric-more">详情 ›</span>' : ''}</div>
+      <div class="value ${extra === 'warn' ? '' : 'small'}">${esc(val)}</div>
+    </div>`).join('');
+}
+
+function renderServerVars() {
+  const v = state.serverCache.variables;
+  const rows = [
+    ['版本', v.version], ['版本说明', v.versionComment],
+    ['字符集 / 排序规则', `${v.charset} / ${v.collation}`],
+    ['wait_timeout / interactive_timeout', `${v.waitTimeout}s / ${v.interactiveTimeout}s`],
+    ['端口', v.port], ['数据目录', v.dataDir],
+  ];
+  $('#server-vars-tbody').innerHTML = rows.map(([k, val]) =>
+    `<tr><td style="color:var(--text-dim);white-space:nowrap">${k}</td><td class="mono">${esc(val || '-')}</td></tr>`).join('');
+}
+
+function formatDuration(sec) {
+  if (sec === null || sec === undefined || isNaN(sec)) return '-';
+  if (sec < 1) return Math.round(sec * 1000) + ' ms';
+  if (sec < 60) return sec.toFixed(2) + ' s';
+  const m = Math.floor(sec / 60);
+  return m + ' m ' + Math.round(sec % 60) + ' s';
+}
+
+async function openSlowModal() {
+  const modal = $('#slow-modal');
+  const tbody = $('#slow-tbody');
+  const source = $('#slow-source');
+  modal.hidden = false;
+  source.innerHTML = '<span class="warn">加载中…</span>';
+  tbody.innerHTML = '';
+  try {
+    const d = await api('GET', '/api/slow-queries');
+    const items = d.items || [];
+    if (items.length === 0) {
+      source.textContent = d.source === 'slow_log'
+        ? 'slow_log 表暂无记录（仅展示最近 20 条原始慢查询）'
+        : '近期没有收集到慢查询摘要（performance_schema 重启或截断后会清空）';
+      tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--text-3);padding:28px">暂无数据</td></tr>';
+      return;
+    }
+    source.innerHTML = d.source === 'slow_log'
+      ? '数据来源：<strong>mysql.slow_log</strong>（原始记录，未聚合，需 log_output=TABLE）'
+      : '数据来源：<strong>performance_schema.events_statements_summary_by_digest</strong>（按平均耗时倒序）';
+    tbody.innerHTML = items.map((it, i) => {
+      const sql = it.sql || '(空)';
+      const slow = it.avgSec >= 1 ? 'style="color:var(--danger);font-weight:600"' : '';
+      return `<tr>
+        <td>${i + 1}</td>
+        <td><span class="cell-text" title="${esc(sql)}">${esc(sql.length > 160 ? sql.slice(0, 160) + '…' : sql)}</span></td>
+        <td>${esc(it.schema || '-')}</td>
+        <td>${formatNumber(it.count)}</td>
+        <td ${slow}>${formatDuration(it.avgSec)}</td>
+        <td>${formatDuration(it.maxSec)}</td>
+        <td>${formatNumber(it.examined)} <small style="color:var(--text-3)">/ 返 ${formatNumber(it.sent)}</small></td>
+        <td class="mono" style="white-space:nowrap">${esc(it.lastSeen || '-')}</td>
+      </tr>`;
+    }).join('');
+  } catch (e) {
+    source.innerHTML = `<span class="warn">✗ ${esc(e.message)}</span>`;
+  }
+}
+
+/* ---------------- 指标详情弹窗（键值明细） ---------------- */
+
+// 各卡片对应的明细定义：[status key, 显示名, 说明]
+const metricDetails = {
+  maxConn: () => {
+    const s = state.serverCache.status, v = state.serverCache.variables;
+    const max = Number(v.maxConnections || 0);
+    const used = Number(s.maxUsedConnections || 0);
+    const pct = max > 0 ? (used / max * 100).toFixed(1) : '-';
+    return {
+      title: '连接容量',
+      rows: [
+        ['max_connections', formatNumber(v.maxConnections), '允许的最大并发连接数'],
+        ['Max_used_connections', formatNumber(s.maxUsedConnections), '历史峰值连接数'],
+        ['Threads_connected', formatNumber(s.threadsConnected), '当前打开的连接数'],
+        ['峰值使用率', pct + '%', '历史峰值 / 最大连接数'],
+      ],
+    };
+  },
+  connections: () => {
+    const s = state.serverCache.status;
+    return {
+      title: '累计连接',
+      rows: [
+        ['Connections', formatNumber(s.connections), '累计尝试连接数（含失败）'],
+        ['Threads_created', formatNumber(s.threadsCreated), '为处理连接创建的线程数'],
+        ['Threads_connected', formatNumber(s.threadsConnected), '当前打开的连接数'],
+        ['Aborted_connects', formatNumber(s.abortedConnects), '握手阶段失败的连接数'],
+        ['Aborted_clients', formatNumber(s.abortedClients), '客户端未正常关闭的连接数'],
+      ],
+    };
+  },
+  questions: () => {
+    const s = state.serverCache.status;
+    return {
+      title: '查询统计',
+      rows: [
+        ['Questions', formatNumber(s.questions), '服务器累计执行的语句总数'],
+        ['Com_select', formatNumber(s.comSelect), 'SELECT 查询次数'],
+        ['Com_insert', formatNumber(s.comInsert), 'INSERT 次数'],
+        ['Com_update', formatNumber(s.comUpdate), 'UPDATE 次数'],
+        ['Com_delete', formatNumber(s.comDelete), 'DELETE 次数'],
+        ['Com_replace', formatNumber(s.comReplace), 'REPLACE 次数'],
+        ['Com_commit', formatNumber(s.comCommit), '事务提交次数'],
+        ['Com_rollback', formatNumber(s.comRollback), '事务回滚次数'],
+      ],
+    };
+  },
+  aborted: () => {
+    const s = state.serverCache.status;
+    return {
+      title: '失败连接明细',
+      rows: [
+        ['Aborted_connects', formatNumber(s.abortedConnects), '连接握手失败（密码错误、网络中断、权限不足等）'],
+        ['Aborted_clients', formatNumber(s.abortedClients), '客户端未正确关闭连接即退出'],
+        ['Connection_errors_max_connections', formatNumber(s.connErrMaxConnections), '因连接数达上限被拒绝'],
+        ['Connection_errors_internal', formatNumber(s.connErrInternal), '服务器内部错误'],
+        ['Connection_errors_accept', formatNumber(s.connErrAccept), 'accept() 系统调用失败'],
+        ['Connection_errors_select', formatNumber(s.connErrSelect), 'select()/poll() 监听失败'],
+        ['Connection_errors_peer_address', formatNumber(s.connErrPeerAddress), '客户端地址解析失败'],
+        ['Connection_errors_tcpwrap', formatNumber(s.connErrTcpwrap), '被 libwrap/TCP Wrapper 拒绝'],
+      ],
+    };
+  },
+  traffic: () => {
+    const s = state.serverCache.status;
+    const recv = Number(s.bytesReceived || 0), sent = Number(s.bytesSent || 0);
+    return {
+      title: '网络流量（累计）',
+      rows: [
+        ['Bytes_received', formatBytes(s.bytesReceived), '累计接收字节'],
+        ['Bytes_sent', formatBytes(s.bytesSent), '累计发送字节'],
+        ['合计', formatBytes(recv + sent), '接收 + 发送'],
+      ],
+    };
+  },
+};
+
+function openMetricModal(action) {
+  const builder = metricDetails[action];
+  if (!builder || !state.serverCache) return;
+  const { title, rows } = builder();
+  $('#metric-modal-title').textContent = title;
+  $('#metric-tbody').innerHTML = rows.map(([name, value, hint]) => `
+    <tr>
+      <td class="mono">${esc(name)}</td>
+      <td><strong>${esc(value)}</strong></td>
+      <td style="color:var(--text-3);font-size:12px">${esc(hint)}</td>
+    </tr>`).join('');
+  $('#metric-modal').hidden = false;
+}
+
+/* ---------------- 进程列表弹窗 ---------------- */
+
+function formatProcTime(sec) {
+  sec = Number(sec) || 0;
+  if (sec < 60) return sec + ' s';
+  const m = Math.floor(sec / 60);
+  if (m < 60) return m + ' m ' + (sec % 60) + ' s';
+  const h = Math.floor(m / 60);
+  return h + ' h ' + (m % 60) + ' m';
+}
+
+async function openProcessModal() {
+  $('#process-modal').hidden = false;
+  await loadProcessList();
+}
+
+async function loadProcessList() {
+  const tbody = $('#process-tbody');
+  const summary = $('#process-summary');
+  summary.innerHTML = '<span style="color:var(--text-3)">加载中…</span>';
+  tbody.innerHTML = '';
+  try {
+    const d = await api('GET', '/api/processlist');
+    const items = d.items || [];
+    const running = items.filter(p => p.command === 'Query' && p.info).length;
+    summary.innerHTML = `共 <strong>${items.length}</strong> 个连接，活动查询 <strong>${running}</strong> 个（按 ID 升序）`;
+    if (items.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--text-3);padding:24px">暂无进程</td></tr>';
+      return;
+    }
+    tbody.innerHTML = items.map(p => {
+      const active = p.command === 'Query' && p.info;
+      const info = p.info
+        ? `<span class="cell-text" title="${esc(p.info)}">${esc(p.info.length > 120 ? p.info.slice(0, 120) + '…' : p.info)}</span>`
+        : '<span class="cell-null">—</span>';
+      return `<tr${active ? ' style="background:var(--primary-soft)"' : ''}>
+        <td class="mono">${p.id}</td>
+        <td>${esc(p.user)}</td>
+        <td class="mono" style="font-size:12px">${esc(p.host)}</td>
+        <td>${esc(p.db || '-')}</td>
+        <td>${active ? `<strong style="color:var(--primary)">${esc(p.command)}</strong>` : esc(p.command)}</td>
+        <td class="mono" style="white-space:nowrap">${formatProcTime(p.timeSec)}</td>
+        <td style="font-size:12px">${esc(p.state || '-')}</td>
+        <td>${info}</td>
+      </tr>`;
+    }).join('');
+  } catch (e) {
+    summary.innerHTML = `<span class="warn">✗ ${esc(e.message)}</span>`;
   }
 }
 
@@ -817,6 +1026,36 @@ function bindEvents() {
   $('#sidebar-toggle').addEventListener('click', openSidebar);
   $('#sidebar-mask').addEventListener('click', closeSidebar);
   $('#sidebar-refresh').addEventListener('click', () => refreshAll());
+
+  // 指标卡片点击（事件委托，卡片为动态渲染）：按 data-action 分发
+  $('#server-cards').addEventListener('click', e => {
+    const card = e.target.closest('[data-action]');
+    if (!card) return;
+    const action = card.dataset.action;
+    if (action === 'slow') openSlowModal();
+    else if (action === 'process') openProcessModal();
+    else openMetricModal(action);
+  });
+
+  // 通用指标弹窗关闭
+  $$('#metric-modal [data-metric-close]').forEach(b =>
+    b.addEventListener('click', () => { $('#metric-modal').hidden = true; }));
+  $('#metric-modal').addEventListener('click', e => {
+    if (e.target.id === 'metric-modal') $('#metric-modal').hidden = true;
+  });
+
+  // 进程弹窗
+  $('#process-refresh').addEventListener('click', () => loadProcessList());
+  $$('#process-modal [data-process-close]').forEach(b =>
+    b.addEventListener('click', () => { $('#process-modal').hidden = true; }));
+  $('#process-modal').addEventListener('click', e => {
+    if (e.target.id === 'process-modal') $('#process-modal').hidden = true;
+  });
+
+  $('#slow-close').addEventListener('click', () => { $('#slow-modal').hidden = true; });
+  $('#slow-modal').addEventListener('click', e => {
+    if (e.target.id === 'slow-modal') $('#slow-modal').hidden = true;
+  });
 
   $('#table-filter').addEventListener('input', () => {
     // 输入过滤词时展开全部库并懒加载表
