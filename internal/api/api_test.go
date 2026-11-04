@@ -1,6 +1,7 @@
 package api
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/kouleen/mysql-admin/internal/conn"
@@ -24,6 +25,21 @@ func TestTableExpr(t *testing.T) {
 	want := "`my``db`.`users`"
 	if got != want {
 		t.Errorf("tableExpr = %q, want %q", got, want)
+	}
+}
+
+func TestValidIdent(t *testing.T) {
+	valid := []string{"users", "user_header", "t1", "a$b", "live_user", "A1"}
+	invalid := []string{"", "123", "a b", "a-b", "a.b", "a;b", "a'b", "`bad`", strings.Repeat("a", 65)}
+	for _, in := range valid {
+		if !validIdent(in) {
+			t.Errorf("validIdent(%q) = false, want true", in)
+		}
+	}
+	for _, in := range invalid {
+		if validIdent(in) {
+			t.Errorf("validIdent(%q) = true, want false", in)
+		}
 	}
 }
 

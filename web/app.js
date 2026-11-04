@@ -796,6 +796,37 @@ function formatDuration(sec) {
   return m + ' m ' + Math.round(sec % 60) + ' s';
 }
 
+/* ---------------- 新建数据库 ---------------- */
+
+function openNewDBModal() {
+  $('#newdb-name').value = '';
+  $('#newdb-charset').value = '';
+  $('#newdb-collation').value = '';
+  $('#newdb-modal').hidden = false;
+  setTimeout(() => $('#newdb-name').focus(), 50);
+}
+
+async function submitNewDB() {
+  const name = $('#newdb-name').value.trim();
+  if (!name) { toast('请输入数据库名', 'info'); return; }
+  const charset = $('#newdb-charset').value;
+  const collation = $('#newdb-collation').value;
+  const btn = $('#newdb-ok');
+  btn.disabled = true;
+  try {
+    await api('POST', '/api/databases', { name, charset, collation });
+    $('#newdb-modal').hidden = true;
+    toast(`数据库 ${name} 创建成功`, 'success');
+    const dbs = await api('GET', '/api/databases');
+    state.databases = dbs;
+    renderDBTree();
+  } catch (e) {
+    toast(e.message, 'error');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 async function openSlowModal() {
   const modal = $('#slow-modal');
   const tbody = $('#slow-tbody');
@@ -1026,6 +1057,13 @@ function bindEvents() {
   $('#sidebar-toggle').addEventListener('click', openSidebar);
   $('#sidebar-mask').addEventListener('click', closeSidebar);
   $('#sidebar-refresh').addEventListener('click', () => refreshAll());
+  $('#db-new').addEventListener('click', openNewDBModal);
+  $('#newdb-cancel').addEventListener('click', () => { $('#newdb-modal').hidden = true; });
+  $('#newdb-ok').addEventListener('click', submitNewDB);
+  $('#newdb-name').addEventListener('keydown', e => { if (e.key === 'Enter') submitNewDB(); });
+  $('#newdb-modal').addEventListener('click', e => {
+    if (e.target.id === 'newdb-modal') $('#newdb-modal').hidden = true;
+  });
 
   // 指标卡片点击（事件委托，卡片为动态渲染）：按 data-action 分发
   $('#server-cards').addEventListener('click', e => {

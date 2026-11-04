@@ -65,6 +65,7 @@
       <aside id="sidebar" class="sidebar glass">
         <div class="sidebar-head">
           <input id="table-filter" type="search" placeholder="过滤数据库 / 表…" />
+          <button id="db-new" class="icon-btn sidebar-refresh" title="新建数据库" aria-label="新建数据库">+</button>
           <button id="sidebar-refresh" class="icon-btn sidebar-refresh" title="刷新库表列表" aria-label="刷新">↻</button>
         </div>
         <nav id="db-tree" class="db-tree"></nav>
@@ -189,6 +190,46 @@
       <div class="modal-foot">
         <button class="btn btn-ghost" id="confirm-cancel" type="button">取消</button>
         <button class="btn btn-danger" id="confirm-ok" type="button">确定</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 新建数据库弹窗 -->
+  <div id="newdb-modal" class="modal-mask" hidden>
+    <div class="modal glass card modal-sm">
+      <div class="modal-head"><h3>新建数据库</h3></div>
+      <div class="modal-body">
+        <div class="form-field">
+          <label>数据库名 <small>字母/数字/_/$，1-64 字符</small></label>
+          <input id="newdb-name" type="text" placeholder="例如 my_app" autocomplete="off" />
+        </div>
+        <div class="form-row">
+          <label>字符集
+            <select id="newdb-charset">
+              <option value="">（服务器默认）</option>
+              <option value="utf8mb4">utf8mb4</option>
+              <option value="utf8">utf8</option>
+              <option value="latin1">latin1</option>
+              <option value="ascii">ascii</option>
+              <option value="gbk">gbk</option>
+            </select>
+          </label>
+          <label>排序规则
+            <select id="newdb-collation">
+              <option value="">（跟随字符集默认）</option>
+              <option value="utf8mb4_0900_ai_ci">utf8mb4_0900_ai_ci</option>
+              <option value="utf8mb4_unicode_ci">utf8mb4_unicode_ci</option>
+              <option value="utf8mb4_general_ci">utf8mb4_general_ci</option>
+              <option value="utf8mb4_bin">utf8mb4_bin</option>
+              <option value="utf8_general_ci">utf8_general_ci</option>
+              <option value="latin1_swedish_ci">latin1_swedish_ci</option>
+            </select>
+          </label>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-ghost" id="newdb-cancel" type="button">取消</button>
+        <button class="btn btn-primary" id="newdb-ok" type="button">创建</button>
       </div>
     </div>
   </div>

@@ -2,6 +2,7 @@ package api
 
 import (
 	"database/sql"
+	"fmt"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -188,4 +189,63 @@ func (a *API) columns(c *gin.Context) {
 		return
 	}
 	ok(c, gin.H{"columns": cols, "indexes": indexes})
+}
+
+type createDBReq struct {
+	Name      string `json:"name"`
+	Charset   string `json:"charset"`   // 可选，默认不指定让 MySQL 用服务器默认值
+	Collation string `json:"collation"` // 可选
+}
+
+// validIdent 校验库/表/列名是否为合法的 MySQL 标识符（未引用形式）。
+// 允许字母、数字、下划线、$，且不能纯数字、不能空。
+// 这是为了在 quoteIdent 之外再加一道防御，阻止过于怪异的标识符进入 DDL。
+func validIdent(s string) bool {
+	if s == "" || len(s) > 64 {
+		return false
+	}
+	allDigit := true
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' ||
+			r >= '0' && r <= '9' || r == '_' || r == '$') {
+			return false
+		}
+		if r < '0' || r > '9' {
+			allDigit = false
+		}
+	}
+	return !allDigit
+}
+
+// POST /api/databases 新建数据库
+func (a *API) createDatabase(c *gin.Context) {
+	db, _, authed := a.authed(c)
+	if !authed {
+		return
+	}
+	var req createDBReq
+	if !decodeBody(c, &req) {
+		return
+	}
+	if !validIdent(req.Name) {
+		fail(c, http.StatusBadRequest, "数据库名只能包含字母、数字、下划线、$，且不能纯数字、长度 1-64")
+		return
+	}
+	if systemDBs[req.Name] {
+		fail(c, http.StatusBadRequest, "不能创建系统保留库名")
+		return
+	}
+
+	stmt := "CREATE DATABASE " + quoteIdent(req.Name)
+	if req.Charset != "" {
+		stmt += " CHARACTER SET " + quoteIdent(req.Charset)
+	}
+	if req.Collation != "" {
+		stmt += " COLLATE " + quoteIdent(req.Collation)
+	}
+	if _, err := db.Exec(stmt); err != nil {
+		failError(c, http.StatusInternalServerError, fmt.Errorf("创建数据库失败: %w", err))
+		return
+	}
+	ok(c, gin.H{"name": req.Name})
 }
